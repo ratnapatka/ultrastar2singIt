@@ -458,10 +458,9 @@ def add_data_to_songsdlc_tsv(core_id, artist, name_id, title, year, cfg):
         new_row['GENRE_ENGLISH'] = 'x'
         rows.append(new_row)
     else:
-        # Let's Sing 2022 keeps its songs in a fixed UID range, so the next free number
-        # is safer than jumping to 200 (which the game does not resolve).
+        # 147 (next free in the table) makes the song disappear from the menu, 200 works.
         highest_uid = max(int(r['UID']) for r in rows)
-        uid = highest_uid + 1
+        uid = 200 if highest_uid < 200 else highest_uid + 1
 
         new_row = dict(rows[-1])
         new_row['ENABLED'] = 'x'
