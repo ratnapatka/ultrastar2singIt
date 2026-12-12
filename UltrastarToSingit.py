@@ -569,32 +569,85 @@ def write_metadata_file(us_data, songname):
     with open("titleid/romfs/" + songname + "_meta.xml", "wb") as f:
         f.write(xmlbin)
 
-def write_vxla_file(sing_it, filename, directory, song_duration, output_type):
-    root = ET.Element("AnnotationFile", version="3.0")
-    if output_type == JSON:
-        doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="segments")
-        if "structure" in sing_it and sing_it["structure"]:
-            write_intervals(sing_it["structure"], doc)
-    elif output_type == XML:
-        doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="structure")
 
-        ET.SubElement(doc, "Interval", t1="2.000", t2="3.000", value="couplet1")
-        ET.SubElement(doc, "Interval", t1="3.000", t2="{0:.3f}".format(song_duration), value="refrain")
+VXLA_LEGACY_VERSION = '2.0'
+VXLA_MODERN_VERSION = '3.0'
 
-    if output_type == XML:
-        doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="challenge")
-        ET.SubElement(doc, "Interval", t1="0.000", t2="0.000", value="challenge")
-    
-    doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="pages")
-    write_intervals(sing_it["pages"], doc)
+
+def _split_golden_notes(notes):
+    """Let's Sing 2022/2023 read golden notes from their own layer, not from a #g5 suffix."""
+    plain, golden = [], []
+    for note in notes:
+        if note["value"].endswith("#g5"):
+            bare = note["value"][:-len("#g5")]
+            plain.append({"t1": note["t1"], "t2": note["t2"], "value": bare})
+            golden.append({"t1": note["t1"], "t2": note["t2"], "value": bare})
+        else:
+            plain.append(note)
+    return plain, golden
+
+
+def _legacy_note_pitch(value):
+    match = re.match(r"#p(\d+)#", value)
+    return match.group(1) if match else "1"
+
+
+def _write_legacy_vxla_file(sing_it, song_duration):
+    # Let's Sing 2022/2023 only read this vxla 2.0 layout; the 3.0 layers (segments/notes_full)
+    # are the 2024+ format, so on 2022 the songs get listed but never play.
+    root = ET.Element("AnnotationFile", version=VXLA_LEGACY_VERSION)
+
+    doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="structure")
+    ET.SubElement(doc, "Interval", t1="2.000", t2="3.000", value="couplet1")
+
+    doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="shortversion")
+    short_version_end = min(60.0, song_duration) if song_duration else 60.0
+    ET.SubElement(doc, "Interval", t1="0.000", t2="{0:.3f}".format(short_version_end), value="shortversion")
+
     doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="lyrics")
     write_intervals(sing_it["text"], doc)
+
+    doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="lyrics_cut")
+    write_intervals(sing_it["text"], doc)
+
+    notes, golden_notes = _split_golden_notes(sing_it["notes"])
+    doc = ET.SubElement(root, "IntervalLayer", datatype="UINT8", name="notes")
+    write_intervals([{"t1": n["t1"], "t2": n["t2"], "value": _legacy_note_pitch(n["value"])} for n in notes], doc)
+
+    doc = ET.SubElement(root, "IntervalLayer", datatype="UINT8", name="notes_golden")
+    write_intervals([{"t1": n["t1"], "t2": n["t2"], "value": _legacy_note_pitch(n["value"])} for n in golden_notes], doc)
+
+    doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="pages")
+    write_intervals(sing_it["pages"], doc)
+    return root
+
+
+def _write_modern_vxla_file(sing_it, song_duration):
+    root = ET.Element("AnnotationFile", version=VXLA_MODERN_VERSION)
+
+    doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="segments")
+    if "structure" in sing_it and sing_it["structure"]:
+        write_intervals(sing_it["structure"], doc)
+
+    doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="pages")
+    write_intervals(sing_it["pages"], doc)
+
+    doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="lyrics")
+    write_intervals(sing_it["text"], doc)
+
     doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="notes_full")
     write_intervals(sing_it["notes"], doc)
-    
-    if output_type == JSON:
-        doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="language")
-        ET.SubElement(doc, "Interval", t1="0.000", t2="{0:.3f}".format(song_duration), value="english")
+
+    doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="language")
+    ET.SubElement(doc, "Interval", t1="0.000", t2="{0:.3f}".format(song_duration), value="english")
+    return root
+
+
+def write_vxla_file(sing_it, filename, directory, song_duration, output_type):
+    if output_type == XML:
+        root = _write_legacy_vxla_file(sing_it, song_duration)
+    else:
+        root = _write_modern_vxla_file(sing_it, song_duration)
 
     xmlstr = minidom.parseString(ET.tostring(root)).toprettyxml(encoding="Windows-1252", indent="\t")
     xmlstr = xmlstr.decode("Windows-1252")
@@ -603,6 +656,7 @@ def write_vxla_file(sing_it, filename, directory, song_duration, output_type):
 
     with open(os.path.join(directory, filename), "wb") as f:
         f.write(xmlstr.encode("Windows-1252", errors='xmlcharrefreplace'))
+
 
 def main(input_file_name, song_duration, pitch_corr=0, s='', directory='', output_type=JSON, ignore_medley=False):
     us_data = parse_file(input_file_name)
