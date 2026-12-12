@@ -287,7 +287,7 @@ def create_audio_preview(files_avi, files_mp3, list_in_dir, ogg_preview_file_nam
     # a song whose preview is longer than 30s never starts in Let's Sing
     preview_duration_time = min(preview_duration_time, PREVIEW_MAX_DURATION)
     ffmpeg_cmd = [_ffmpeg_path, '-ss', str(preview_start_time), '-i', os.fspath(file),
-                 '-vn', '-c:a', 'libvorbis',
+                 '-vn', '-c:a', 'libvorbis', '-map_metadata', '-1',
                  '-t', str(preview_duration_time), '-ar', '48000',
                  '-af', 'loudnorm=I=-16:LRA=11:TP=-1.5',
                  os.fspath(list_in_dir / ogg_preview_file_name)]
@@ -310,7 +310,8 @@ def create_audio(files_avi, files_mp3, list_in_dir, ogg_file_name, video_gap):
         # Insert video_gap seconds of silence before the audio
         filter_cmd = f'adelay={int(video_gap * 1000)}|{int(video_gap * 1000)},'
     filter_cmd += 'loudnorm=I=-16:LRA=11:TP=-1.5'
-    ffmpeg_cmd = [_ffmpeg_path, '-i', os.fspath(file), '-vn', '-c:a', 'libvorbis', '-ar', '48000',
+    ffmpeg_cmd = [_ffmpeg_path, '-i', os.fspath(file), '-vn', '-c:a', 'libvorbis',
+                 '-map_metadata', '-1', '-ar', '48000',
                  '-af', filter_cmd,
                  os.fspath(list_in_dir / ogg_file_name)]
     subprocess.run(ffmpeg_cmd)
