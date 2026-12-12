@@ -599,37 +599,42 @@ def _note_lyric(value):
 
 
 def _write_legacy_vxla_file(sing_it, song_duration):
-    # Layout taken from a real Let's Sing 2022 chart: vxla 2.0, structure covering the whole
-    # song, one challenge section, no shortversion and golden notes with value "5".
+    # Layout taken from a real Let's Sing 2022 chart: vxla 2.0, every layer carries
+    # units/description, structure covers the whole song, one challenge section, no
+    # shortversion and golden notes with value "5".
     root = ET.Element("AnnotationFile", version=VXLA_LEGACY_VERSION)
     notes, golden_notes = _split_golden_notes(sing_it["notes"])
 
-    doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="structure")
+    def layer(name, datatype="STRING"):
+        return ET.SubElement(root, "IntervalLayer", datatype=datatype, name=name,
+                             units="", description="")
+
+    doc = layer("structure")
     ET.SubElement(doc, "Interval", t1="2.000", t2="3.000", value="couplet1")
     ET.SubElement(doc, "Interval", t1="3.000", t2="{0:.3f}".format(song_duration), value="refrain")
 
-    doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="challenge")
+    doc = layer("challenge")
     challenge_start = notes[0]["t1"] if notes else 0.0
     challenge_end = max(n["t2"] for n in notes) if notes else song_duration
     ET.SubElement(doc, "Interval", t1="{0:.3f}".format(challenge_start),
                   t2="{0:.3f}".format(challenge_end), value="")
 
-    doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="pages")
+    doc = layer("pages")
     write_intervals(sing_it["pages"], doc)
 
     # 2022 pairs notes[i] with lyrics_cut[i]: same count and timings or it crashes on load.
     legacy_lyrics = [{"t1": n["t1"], "t2": n["t2"], "value": _note_lyric(n["value"])} for n in notes]
 
-    doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="lyrics")
+    doc = layer("lyrics")
     write_intervals(legacy_lyrics, doc)
 
-    doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="lyrics_cut")
+    doc = layer("lyrics_cut")
     write_intervals(legacy_lyrics, doc)
 
-    doc = ET.SubElement(root, "IntervalLayer", datatype="UINT8", name="notes")
+    doc = layer("notes", "UINT8")
     write_intervals([{"t1": n["t1"], "t2": n["t2"], "value": _legacy_note_pitch(n["value"])} for n in notes], doc)
 
-    doc = ET.SubElement(root, "IntervalLayer", datatype="UINT8", name="notes_golden")
+    doc = layer("notes_golden", "UINT8")
     write_intervals([{"t1": n["t1"], "t2": n["t2"], "value": GOLDEN_NOTE_VALUE} for n in golden_notes], doc)
     return root
 
@@ -658,17 +663,25 @@ def _write_modern_vxla_file(sing_it, song_duration):
 def write_vxla_file(sing_it, filename, directory, song_duration, output_type):
     if output_type == XML:
         root = _write_legacy_vxla_file(sing_it, song_duration)
+        codec = "ISO-8859-1"
     else:
         root = _write_modern_vxla_file(sing_it, song_duration)
+        codec = "Windows-1252"
 
-    xmlstr = minidom.parseString(ET.tostring(root)).toprettyxml(encoding="Windows-1252", indent="\t")
-    xmlstr = xmlstr.decode("Windows-1252")
+    xmlstr = minidom.parseString(ET.tostring(root)).toprettyxml(encoding=codec, indent="\t")
+    xmlstr = xmlstr.decode(codec)
     xmlstr = re.sub(r'(</IntervalLayer>)', r'\1\n', xmlstr)
     xmlstr = re.sub(r'(value="[^"]*")\/>', r'\1 />', xmlstr)
+    if output_type == XML:
+        # same header comments and CRLF line endings as the retail charts
+        head, sep, body = xmlstr.partition("?>")
+        xmlstr = (head + sep
+                  + "\n<!-- This is a Voxler annotation file automatically generated -->"
+                  + "\n<!-- by the Voxler Annotation Library VAL -->\n" + body)
+        xmlstr = xmlstr.replace("\r\n", "\n").replace("\n", "\r\n")
 
     with open(os.path.join(directory, filename), "wb") as f:
-        f.write(xmlstr.encode("Windows-1252", errors='xmlcharrefreplace'))
-
+        f.write(xmlstr.encode(codec, errors='xmlcharrefreplace'))
 
 def main(input_file_name, song_duration, pitch_corr=0, s='', directory='', output_type=JSON, ignore_medley=False):
     us_data = parse_file(input_file_name)

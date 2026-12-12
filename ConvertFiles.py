@@ -292,20 +292,22 @@ def create_audio(files_avi, files_mp3, list_in_dir, ogg_file_name, video_gap):
     logger.info('created : ' + ogg_file_name)
 
 
-def create_video(file, list_in_dir, output_video_file_name, target_bitrate_kbps):
+def create_video(file, list_in_dir, output_video_file_name, target_bitrate_kbps, pad_seconds=0.0):
+    video_filter = 'scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=25'
+    if pad_seconds > 0:
+        # retail videos last exactly as long as the audio, otherwise the song stops with the video
+        video_filter += ',tpad=stop_mode=clone:stop_duration={0:.3f}'.format(pad_seconds)
     # First pass to analyze video
     ffmpeg_cmd = [_ffmpeg_path, '-y', '-i', os.fspath(file),
                  '-c:v', 'libx264', '-preset', 'medium', '-b:v', f'{target_bitrate_kbps}k',
-                 '-pass', '1', '-an', '-profile:v', 'main', '-vf',
-                 'scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=25',
+                 '-pass', '1', '-an', '-profile:v', 'main', '-vf', video_filter,
                  '-f', 'null', os.devnull]
     subprocess.run(ffmpeg_cmd)
     # Second pass to create final file
     ffmpeg_cmd = [_ffmpeg_path, '-y', '-i', os.fspath(file),
                  '-c:v', 'libx264', '-preset', 'medium', '-b:v', f'{target_bitrate_kbps}k',
                  '-pass', '2', '-an', '-profile:v', 'main', '-pix_fmt', 'yuv420p',
-                 '-movflags', '+faststart', '-vf',
-                 'scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=25',
+                 '-movflags', '+faststart', '-vf', video_filter,
                   os.fspath(list_in_dir / output_video_file_name)]
     subprocess.run(ffmpeg_cmd)
     logger.info('created : ' + output_video_file_name)
@@ -599,7 +601,8 @@ def convert_files(dirs_to_convert, cfg, stop_event=None, progress_callback=None)
                     if output_format == XML_FORMAT:
                         if original_size_mb > target_size_mb:
                             target_bitrate_kbps = int((target_size_mb * 8192) / duration)
-                        create_video(file, list_in_dir, output_video_file_name, target_bitrate_kbps)
+                        create_video(file, list_in_dir, output_video_file_name, target_bitrate_kbps,
+                                     pad_seconds=max(0.0, video_gap))
                     elif output_format == JSON_FORMAT:
                         if is_video_still_image(file):
                             quality = 0.1
