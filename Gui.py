@@ -787,6 +787,7 @@ class MainWindow(QMainWindow):
                 output_image_name = name_id + '.png'
                 output_audio_name = name_id + '.ogg'
                 output_audio_preview_name = name_id + '_preview.ogg'
+                output_audio_instru_name = name_id + '_instru.ogg'
                 output_txt_name = name_id + '.vxla'
 
                 has_video = GuiElement.Icon.X.get_icon()
@@ -827,6 +828,7 @@ class MainWindow(QMainWindow):
                     "directory_path": directory_path,
                     "icons": [has_video, has_audio, has_image, has_txt],
                     "outputs": [output_video_name, output_audio_name, output_audio_preview_name,
+                                output_audio_instru_name,
                                 output_image_name, png_in_game_file_name, png_long_file_name,
                                 png_result_file_name, output_txt_name],
                     "is_cached": cached_video or cached_audio or cached_image or cached_txt,
