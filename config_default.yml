@@ -1,8 +1,8 @@
 dlc:
-    id: 01001C101ED11002
+    id: 0100CC30149B9003
     json_name:
 core:
-    id:
+    id: 0100CC30149B8000
 tools:
     ffmpeg_path:
     rad_path:

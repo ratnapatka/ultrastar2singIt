@@ -28,8 +28,8 @@ My Songs/
 ```
 </li>
 <li>Run the 'Let's Sing UltraStar Converter' and fill in your game and dlc versions.<br>If your game/DLC versions aren't listed, choose 'other' and manually fill out the fields.
- If your base game is 2024 or newer, you will need to fill the 'DLC JSON Name' field as well. This name can be found in the name.txt file located in [DLC TITLEID]/romfs/name.txt,
- use DBI to browse the installed game folders.</li>
+ If your base game is 2024 or newer, the 'DLC JSON Name' field is used as well and is filled in automatically when you pick a known DLC (for 'other' you have to type it). This name can be found in the name.txt file located in [DLC TITLEID]/romfs/name.txt,
+ use DBI to browse the installed game folders. For Let's Sing 2022 and 2023 this field is not used and stays empty.</li>
 <li>If FFmpeg or RAD Video Tools fields are empty, point them to the executables for FFmpeg and RAD Video Tools, respectively</li>
 <li>Point the Input folder to your "My Songs" folder.</li>
 <li>Check the preview on the right to make sure your Input folder is loaded correctly. Green ticks will be displayed for each existing UltraStar file type (or a red X if it is missing).
