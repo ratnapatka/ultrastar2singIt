@@ -43,6 +43,9 @@ My Songs/
 <li>Launch the game and Sing!</li>
 </ol>
 
+### Duets
+<p>When an UltraStar txt splits its notes between two singers with <code>P1</code>/<code>P2</code> lines (and, if the song came with two txt files, the one with <code>[MULTI]</code> in its name), the converter also writes the duet chart <code>&lt;song&gt;_duet.vxla</code> and its cover <code>&lt;song&gt;_duet.png</code>, so the song can be sung by two players. Songs without those markers are converted as solo songs only.</p>
+
 ### Tweaks
 <ul>
 <li><i>Include songs from the DLC</i> - By default, the songs from the DLC are ignored and won't be visible in the game.
