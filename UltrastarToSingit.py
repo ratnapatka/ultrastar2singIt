@@ -572,6 +572,7 @@ def write_metadata_file(us_data, songname):
 
 VXLA_LEGACY_VERSION = '2.0'
 VXLA_MODERN_VERSION = '3.0'
+GOLDEN_NOTE_VALUE = '5'
 
 
 def _split_golden_notes(notes):
@@ -598,19 +599,25 @@ def _note_lyric(value):
 
 
 def _write_legacy_vxla_file(sing_it, song_duration):
-    # Let's Sing 2022/2023 only read this vxla 2.0 layout; the 3.0 layers (segments/notes_full)
-    # are the 2024+ format, so on 2022 the songs get listed but never play.
+    # Layout taken from a real Let's Sing 2022 chart: vxla 2.0, structure covering the whole
+    # song, one challenge section, no shortversion and golden notes with value "5".
     root = ET.Element("AnnotationFile", version=VXLA_LEGACY_VERSION)
+    notes, golden_notes = _split_golden_notes(sing_it["notes"])
 
     doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="structure")
     ET.SubElement(doc, "Interval", t1="2.000", t2="3.000", value="couplet1")
+    ET.SubElement(doc, "Interval", t1="3.000", t2="{0:.3f}".format(song_duration), value="refrain")
 
-    doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="shortversion")
-    short_version_end = min(60.0, song_duration) if song_duration else 60.0
-    ET.SubElement(doc, "Interval", t1="0.000", t2="{0:.3f}".format(short_version_end), value="shortversion")
+    doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="challenge")
+    challenge_start = notes[0]["t1"] if notes else 0.0
+    challenge_end = max(n["t2"] for n in notes) if notes else song_duration
+    ET.SubElement(doc, "Interval", t1="{0:.3f}".format(challenge_start),
+                  t2="{0:.3f}".format(challenge_end), value="")
 
-    # Let's Sing 2022 pairs notes[i] with lyrics[i]; if the counts differ it crashes on load.
-    notes, golden_notes = _split_golden_notes(sing_it["notes"])
+    doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="pages")
+    write_intervals(sing_it["pages"], doc)
+
+    # 2022 pairs notes[i] with lyrics_cut[i]: same count and timings or it crashes on load.
     legacy_lyrics = [{"t1": n["t1"], "t2": n["t2"], "value": _note_lyric(n["value"])} for n in notes]
 
     doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="lyrics")
@@ -623,10 +630,7 @@ def _write_legacy_vxla_file(sing_it, song_duration):
     write_intervals([{"t1": n["t1"], "t2": n["t2"], "value": _legacy_note_pitch(n["value"])} for n in notes], doc)
 
     doc = ET.SubElement(root, "IntervalLayer", datatype="UINT8", name="notes_golden")
-    write_intervals([{"t1": n["t1"], "t2": n["t2"], "value": _legacy_note_pitch(n["value"])} for n in golden_notes], doc)
-
-    doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="pages")
-    write_intervals(sing_it["pages"], doc)
+    write_intervals([{"t1": n["t1"], "t2": n["t2"], "value": GOLDEN_NOTE_VALUE} for n in golden_notes], doc)
     return root
 
 

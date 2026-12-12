@@ -296,14 +296,15 @@ def create_video(file, list_in_dir, output_video_file_name, target_bitrate_kbps)
     # First pass to analyze video
     ffmpeg_cmd = [_ffmpeg_path, '-y', '-i', os.fspath(file),
                  '-c:v', 'libx264', '-preset', 'medium', '-b:v', f'{target_bitrate_kbps}k',
-                 '-pass', '1', '-an', '-vf',
+                 '-pass', '1', '-an', '-profile:v', 'main', '-vf',
                  'scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=25',
                  '-f', 'null', os.devnull]
     subprocess.run(ffmpeg_cmd)
     # Second pass to create final file
     ffmpeg_cmd = [_ffmpeg_path, '-y', '-i', os.fspath(file),
                  '-c:v', 'libx264', '-preset', 'medium', '-b:v', f'{target_bitrate_kbps}k',
-                 '-pass', '2', '-an', '-vf',
+                 '-pass', '2', '-an', '-profile:v', 'main', '-pix_fmt', 'yuv420p',
+                 '-movflags', '+faststart', '-vf',
                  'scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=25',
                   os.fspath(list_in_dir / output_video_file_name)]
     subprocess.run(ffmpeg_cmd)
@@ -457,8 +458,10 @@ def add_data_to_songsdlc_tsv(core_id, artist, name_id, title, year, cfg):
         new_row['GENRE_ENGLISH'] = 'x'
         rows.append(new_row)
     else:
+        # Let's Sing 2022 keeps its songs in a fixed UID range, so the next free number
+        # is safer than jumping to 200 (which the game does not resolve).
         highest_uid = max(int(r['UID']) for r in rows)
-        uid = 200 if highest_uid < 200 else highest_uid + 1
+        uid = highest_uid + 1
 
         new_row = dict(rows[-1])
         new_row['ENABLED'] = 'x'
