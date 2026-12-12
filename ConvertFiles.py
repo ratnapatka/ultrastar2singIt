@@ -700,7 +700,15 @@ def convert_files(dirs_to_convert, cfg, stop_event=None, progress_callback=None)
                                                                                 min_pitch=PITCH_MIN, max_pitch=PITCH_MAX)
             else:
                 pitch_corr = PitchAnalyzer.get_pitch_correction_suggestion_fast(txt_data, min_pitch=PITCH_MIN, max_pitch=PITCH_MAX)
-            UltrastarToSingit.main(files_txt[-1], song_duration, pitch_corr, s=name_id, directory=list_in_dir, output_type=vxla_output_type, ignore_medley=ignore_medley)
+            sing_it = UltrastarToSingit.main(files_txt[-1], song_duration, pitch_corr, s=name_id, directory=list_in_dir, output_type=vxla_output_type, ignore_medley=ignore_medley)
+
+            # UltraStar duets split notes with P1/P2 markers and need their own chart and cover
+            duet_vxla_name = name_id + '_duet.vxla'
+            duet_png_name = name_id + '_duet.png'
+            if (output_format == XML_FORMAT and sing_it and sing_it.get("is_duet")
+                    and UltrastarToSingit.write_duet_vxla_file(sing_it, duet_vxla_name, os.fspath(list_in_dir))):
+                shutil.copy2(os.fspath(list_in_dir / png_file_name), os.fspath(list_in_dir / duet_png_name))
+                logger.info('created : ' + duet_vxla_name + ' + ' + duet_png_name)
 
             # Validate that all required converted files were created successfully
             required = get_required_files(name_id, output_format, list_in_dir)
@@ -745,6 +753,10 @@ def convert_files(dirs_to_convert, cfg, stop_event=None, progress_callback=None)
                 shutil.copy2(os.fspath(list_in_dir / png_in_game_file_name), os.path.join(base_dlc_dir, 'romfs/Songs/backgrounds/Result', png_result_file_name))
                 shutil.copy2(os.fspath(list_in_dir / png_long_file_name), os.path.join(base_dlc_dir, 'romfs/Songs/covers_long'))
                 shutil.copy2(os.fspath(list_in_dir / xml_file_name), os.path.join(base_dlc_dir, 'romfs'))
+                if os.path.exists(os.fspath(list_in_dir / duet_vxla_name)):
+                    os.makedirs(os.path.join(base_dlc_dir, 'romfs/Songs/vxla_duet'), exist_ok=True)
+                    shutil.copy2(os.fspath(list_in_dir / duet_vxla_name), os.path.join(base_dlc_dir, 'romfs/Songs/vxla_duet'))
+                    shutil.copy2(os.fspath(list_in_dir / duet_png_name), os.path.join(base_dlc_dir, 'romfs/Songs/covers_duet'))
 
             if progress_callback:
                 progress_callback(song_index + 1, total_song_count)

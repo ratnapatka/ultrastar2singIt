@@ -17,6 +17,8 @@ from bs4 import BeautifulSoup
 XML = 'xml'
 JSON = 'json'
 
+DUET_MARKER = re.compile(r'^P\s?[12]$')
+
 logger = logging.getLogger(__name__)
 
 GENIUS_HEADERS = {
@@ -60,10 +62,12 @@ def detect_encoding(filename):
 def parse_file(filename):
     data = {
         "notes": [], # represents rows in the txt file
+        "is_duet": False,
         "lyrics_map_list": [] # a list of maps, each map contains a full word lyric and a start beat
                               # (lyrics spread over multiple beats are grouped by the starting beat)
     }
     encoding = detect_encoding(filename)
+    current_player = 0
     with io.open(filename, "r", encoding=encoding, errors='ignore') as f:
         for line in f:
             line = line.replace('\n', '')
@@ -71,9 +75,16 @@ def parse_file(filename):
                 p = line.split(":", 1)
                 if len(p) == 2:
                     data[p[0][1:]] = p[1]
-            else:
-                note_arr = line.split(" ", 4)
-                data["notes"].append(note_arr)
+                continue
+            marker = line.strip().upper()
+            if DUET_MARKER.match(marker):
+                # UltraStar duets: a P1/P2 line sends every following note to that player
+                current_player = int(marker[-1])
+                data["is_duet"] = True
+                continue
+            note_arr = line.split(" ", 4)
+            note_arr.append(current_player)
+            data["notes"].append(note_arr)
     return data
 
 def find_refrains(sing_it):
@@ -148,7 +159,8 @@ def merge_intervals(intervals):
     return merged
 
 def map_data(us_data, song_duration, pitch_corr, input_file_name, ignore_medley=False):
-    sing_it = {"text": [], "notes": [], "pages": [], "structure": []}
+    sing_it = {"text": [], "notes": [], "pages": [], "structure": [],
+               "is_duet": bool(us_data.get("is_duet"))}
     bpm = float(us_data["BPM"].replace(',', '.'))
     if "GAP" in us_data:
         gap = float(us_data["GAP"].replace(',', '.')) / 1000
@@ -215,7 +227,13 @@ def map_data(us_data, song_duration, pitch_corr, input_file_name, ignore_medley=
             elif note_type == "*": full_note = f"#p{pitch + pitch_corr}#.{final_lyric}#g5"
             else: full_note = f"#p{pitch + pitch_corr}#.{final_lyric}"
             
-            sing_it["notes"].append({"t1": start, "t2": end, "value": full_note})
+            player = 0
+            if len(note) > 5:
+                try:
+                    player = int(note[5])
+                except (TypeError, ValueError):
+                    player = 0
+            sing_it["notes"].append({"t1": start, "t2": end, "value": full_note, "player": player})
 
         elif note[0] == "-":
             start = last_page
@@ -581,8 +599,10 @@ def _split_golden_notes(notes):
     for note in notes:
         if note["value"].endswith("#g5"):
             bare = note["value"][:-len("#g5")]
-            plain.append({"t1": note["t1"], "t2": note["t2"], "value": bare})
-            golden.append({"t1": note["t1"], "t2": note["t2"], "value": bare})
+            plain.append({"t1": note["t1"], "t2": note["t2"], "value": bare,
+                          "player": note.get("player", 0)})
+            golden.append({"t1": note["t1"], "t2": note["t2"], "value": bare,
+                           "player": note.get("player", 0)})
         else:
             plain.append(note)
     return plain, golden
@@ -660,28 +680,88 @@ def _write_modern_vxla_file(sing_it, song_duration):
     return root
 
 
-def write_vxla_file(sing_it, filename, directory, song_duration, output_type):
-    if output_type == XML:
-        root = _write_legacy_vxla_file(sing_it, song_duration)
-        codec = "ISO-8859-1"
-    else:
-        root = _write_modern_vxla_file(sing_it, song_duration)
-        codec = "Windows-1252"
-
-    xmlstr = minidom.parseString(ET.tostring(root)).toprettyxml(encoding=codec, indent="\t")
-    xmlstr = xmlstr.decode(codec)
+def _save_legacy_root(root, filename, directory):
+    xmlstr = minidom.parseString(ET.tostring(root)).toprettyxml(encoding="ISO-8859-1", indent="\t")
+    xmlstr = xmlstr.decode("ISO-8859-1")
     xmlstr = re.sub(r'(</IntervalLayer>)', r'\1\n', xmlstr)
     xmlstr = re.sub(r'(value="[^"]*")\/>', r'\1 />', xmlstr)
-    if output_type == XML:
-        # same header comments and CRLF line endings as the retail charts
-        head, sep, body = xmlstr.partition("?>")
-        xmlstr = (head + sep
-                  + "\n<!-- This is a Voxler annotation file automatically generated -->"
-                  + "\n<!-- by the Voxler Annotation Library VAL -->\n" + body)
-        xmlstr = xmlstr.replace("\r\n", "\n").replace("\n", "\r\n")
+    # same header comments and CRLF line endings as the retail charts
+    head, sep, body = xmlstr.partition("?>")
+    xmlstr = (head + sep
+              + "\n<!-- This is a Voxler annotation file automatically generated -->"
+              + "\n<!-- by the Voxler Annotation Library VAL -->\n" + body)
+    xmlstr = xmlstr.replace("\r\n", "\n").replace("\n", "\r\n")
 
     with open(os.path.join(directory, filename), "wb") as f:
-        f.write(xmlstr.encode(codec, errors='xmlcharrefreplace'))
+        f.write(xmlstr.encode("ISO-8859-1", errors='xmlcharrefreplace'))
+
+
+def write_duet_vxla_file(sing_it, filename, directory):
+    """Writes the <song>_duet.vxla chart when the UltraStar file splits notes with P1/P2."""
+    if not sing_it.get("is_duet"):
+        return False
+
+    root = ET.Element("AnnotationFile", version=VXLA_LEGACY_VERSION)
+
+    def layer(name, datatype="STRING"):
+        return ET.SubElement(root, "IntervalLayer", datatype=datatype, name=name,
+                             units="", description="")
+
+    player_one = [n for n in sing_it["notes"] if n.get("player", 0) != 2]
+    player_two = [n for n in sing_it["notes"] if n.get("player", 0) == 2]
+    if not player_one or not player_two:
+        return False
+
+    doc = layer("challenge")
+    ET.SubElement(doc, "Interval",
+                  t1="{0:.3f}".format(min(n["t1"] for n in sing_it["notes"])),
+                  t2="{0:.3f}".format(max(n["t2"] for n in sing_it["notes"])), value="")
+
+    doc = layer("pages")
+    write_intervals(sing_it["pages"], doc)
+
+    lyrics_one = [{"t1": n["t1"], "t2": n["t2"], "value": _note_lyric(n["value"])} for n in player_one]
+    doc = layer("lyrics")
+    write_intervals(lyrics_one, doc)
+
+    doc = layer("lyrics_cut")
+    write_intervals(lyrics_one, doc)
+
+    doc = layer("notes", "UINT8")
+    write_intervals([{"t1": n["t1"], "t2": n["t2"], "value": _legacy_note_pitch(n["value"])}
+                     for n in player_one], doc)
+
+    doc = layer("pages2")
+    write_intervals(sing_it["pages"], doc)
+
+    lyrics_two = [{"t1": n["t1"], "t2": n["t2"], "value": _note_lyric(n["value"])} for n in player_two]
+    doc = layer("lyrics2")
+    write_intervals(lyrics_two, doc)
+
+    doc = layer("lyrics2_cut")
+    write_intervals(lyrics_two, doc)
+
+    doc = layer("notes2", "UINT8")
+    write_intervals([{"t1": n["t1"], "t2": n["t2"], "value": _legacy_note_pitch(n["value"])}
+                     for n in player_two], doc)
+
+    _save_legacy_root(root, filename, directory)
+    return True
+
+
+def write_vxla_file(sing_it, filename, directory, song_duration, output_type):
+    if output_type == XML:
+        _save_legacy_root(_write_legacy_vxla_file(sing_it, song_duration), filename, directory)
+        return
+
+    root = _write_modern_vxla_file(sing_it, song_duration)
+    xmlstr = minidom.parseString(ET.tostring(root)).toprettyxml(encoding="Windows-1252", indent="\t")
+    xmlstr = xmlstr.decode("Windows-1252")
+    xmlstr = re.sub(r'(</IntervalLayer>)', r'\1\n', xmlstr)
+    xmlstr = re.sub(r'(value="[^"]*")\/>', r'\1 />', xmlstr)
+
+    with open(os.path.join(directory, filename), "wb") as f:
+        f.write(xmlstr.encode("Windows-1252", errors='xmlcharrefreplace'))
 
 def main(input_file_name, song_duration, pitch_corr=0, s='', directory='', output_type=JSON, ignore_medley=False):
     us_data = parse_file(input_file_name)
@@ -689,3 +769,4 @@ def main(input_file_name, song_duration, pitch_corr=0, s='', directory='', outpu
     
     sing_it = map_data(us_data, song_duration, pitch_corr, input_file_name=input_file_name, ignore_medley=ignore_medley)
     write_vxla_file(sing_it, output_file + '.vxla', directory=directory, song_duration=song_duration, output_type=output_type)
+    return sing_it
