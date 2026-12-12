@@ -592,6 +592,11 @@ def _legacy_note_pitch(value):
     return match.group(1) if match else "1"
 
 
+def _note_lyric(value):
+    parts = value.split(".", 1)
+    return parts[1] if len(parts) == 2 else ""
+
+
 def _write_legacy_vxla_file(sing_it, song_duration):
     # Let's Sing 2022/2023 only read this vxla 2.0 layout; the 3.0 layers (segments/notes_full)
     # are the 2024+ format, so on 2022 the songs get listed but never play.
@@ -604,13 +609,16 @@ def _write_legacy_vxla_file(sing_it, song_duration):
     short_version_end = min(60.0, song_duration) if song_duration else 60.0
     ET.SubElement(doc, "Interval", t1="0.000", t2="{0:.3f}".format(short_version_end), value="shortversion")
 
+    # Let's Sing 2022 pairs notes[i] with lyrics[i]; if the counts differ it crashes on load.
+    notes, golden_notes = _split_golden_notes(sing_it["notes"])
+    legacy_lyrics = [{"t1": n["t1"], "t2": n["t2"], "value": _note_lyric(n["value"])} for n in notes]
+
     doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="lyrics")
-    write_intervals(sing_it["text"], doc)
+    write_intervals(legacy_lyrics, doc)
 
     doc = ET.SubElement(root, "IntervalLayer", datatype="STRING", name="lyrics_cut")
-    write_intervals(sing_it["text"], doc)
+    write_intervals(legacy_lyrics, doc)
 
-    notes, golden_notes = _split_golden_notes(sing_it["notes"])
     doc = ET.SubElement(root, "IntervalLayer", datatype="UINT8", name="notes")
     write_intervals([{"t1": n["t1"], "t2": n["t2"], "value": _legacy_note_pitch(n["value"])} for n in notes], doc)
 
