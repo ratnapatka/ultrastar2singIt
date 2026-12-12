@@ -511,6 +511,7 @@ def get_required_files(name_id: str, output_format: str, song_dir: Path) -> list
         song_dir / (name_id + '.vxla')
     ]
     if output_format == XML_FORMAT:
+        files.append(song_dir / (name_id + '_instru.ogg'))
         files.append(song_dir / (name_id + '.mp4'))
         files.append(song_dir / (name_id + '_InGameLoading.png'))
         files.append(song_dir / (name_id + '_long.png'))
@@ -570,6 +571,7 @@ def convert_files(dirs_to_convert, cfg, stop_event=None, progress_callback=None)
             vxla_file_name = name_id + '.vxla'
             ogg_file_name = name_id + '.ogg'
             ogg_preview_file_name = name_id + '_preview.ogg'
+            ogg_instru_file_name = name_id + '_instru.ogg'
             xml_file_name = name_id + '_meta.xml'
 
             # Getting info from the text file
@@ -622,6 +624,13 @@ def convert_files(dirs_to_convert, cfg, stop_event=None, progress_callback=None)
 
             if ogg_file_name not in files_all:
                 create_audio(files_avi, files_mp3, list_in_dir, ogg_file_name, video_gap)
+
+            # Let's Sing 2022/2023 load both <id>.ogg and <id>_instru.ogg. When a song is
+            # replaced the original instrumental stays in the DLC; when it is added there is
+            # none, and the preview stays silent and the song aborts right after starting.
+            if output_format == XML_FORMAT and not os.path.exists(os.fspath(list_in_dir / ogg_instru_file_name)):
+                shutil.copy2(os.fspath(list_in_dir / ogg_file_name), os.fspath(list_in_dir / ogg_instru_file_name))
+                logger.info('created : ' + ogg_instru_file_name)
 
             if ogg_preview_file_name not in files_all:
                 create_audio_preview(files_avi, files_mp3, list_in_dir, ogg_preview_file_name, txt_data)
@@ -688,6 +697,8 @@ def convert_files(dirs_to_convert, cfg, stop_event=None, progress_callback=None)
             # placing all files into the correct folders
             shutil.copy2(os.fspath(list_in_dir / ogg_file_name), os.path.join(base_dlc_dir, 'romfs/Songs/audio'))
             shutil.copy2(os.fspath(list_in_dir / ogg_preview_file_name), os.path.join(base_dlc_dir, 'romfs/Songs/audio_preview'))
+            if output_format == XML_FORMAT:
+                shutil.copy2(os.fspath(list_in_dir / ogg_instru_file_name), os.path.join(base_dlc_dir, 'romfs/Songs/audio'))
             shutil.copy2(os.fspath(list_in_dir / png_file_name), os.path.join(base_dlc_dir, 'romfs/Songs/covers'))
             shutil.copy2(os.fspath(list_in_dir / vxla_file_name), os.path.join(base_dlc_dir, 'romfs/Songs/vxla'))
             shutil.copy2(os.fspath(list_in_dir / output_video_file_name), os.path.join(base_dlc_dir, 'romfs/Songs/videos'))
