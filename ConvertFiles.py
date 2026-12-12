@@ -4,7 +4,9 @@ import logging
 import os
 import re
 import shutil
+import stat
 import subprocess
+import time
 import xml.etree.cElementTree as Et
 from pathlib import Path
 from xml.dom import minidom
@@ -94,6 +96,25 @@ def get_output_format(cfg) -> str:
 
 def _is_blank(value) -> bool:
     return not (value and not str(value).isspace())
+
+
+def _prepare_writable(path: str) -> None:
+    """copy2 keeps the source mode, and files dumped from the SD are often read-only."""
+    try:
+        os.chmod(path, os.stat(path).st_mode | stat.S_IWRITE | stat.S_IREAD)
+    except OSError:
+        pass
+
+
+def _open_with_retry(path: str, mode: str, **kwargs):
+    """Windows keeps files locked for a moment while OneDrive, antivirus or explorer touch them."""
+    for attempt in range(5):
+        try:
+            return open(path, mode, **kwargs)
+        except PermissionError:
+            if attempt == 4:
+                raise
+            time.sleep(0.4)
 
 
 def sanitize_name(name):
@@ -409,13 +430,14 @@ def add_song_to_json(dlc_id, json_file_name, song_data, cfg):
     else:
         if include_dlc and source_json and os.path.exists(source_json):
             shutil.copy2(source_json, dest_json_file)
+            _prepare_writable(dest_json_file)
             with open(dest_json_file, 'r', encoding='utf-8') as f:
                 data = json.load(f)
         else:
             data = {"name": json_file_name.split('_')[1].split('.')[0], "songs": []}
 
     data['songs'].append(song_data)
-    with open(dest_json_file, 'w', encoding='utf-8') as f:
+    with _open_with_retry(dest_json_file, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, indent=4)
 
 
@@ -431,6 +453,7 @@ def add_data_to_songsdlc_tsv(core_id, artist, name_id, title, year, cfg):
 
         if include_dlc and source_tsv and os.path.exists(source_tsv):
             shutil.copy2(source_tsv, dest_songs_dlc)
+            _prepare_writable(dest_songs_dlc)
         else:
             with open(dest_songs_dlc, 'w') as outfile:
                 outfile.write("ENABLED\tUID\tID\tARTIST\tTITLE\tYEAR\tDIFFICULTY\tSKU_INT\tSKU_FR\tSKU_SPA\tSKU_GER"
@@ -477,7 +500,7 @@ def add_data_to_songsdlc_tsv(core_id, artist, name_id, title, year, cfg):
         new_row['YEAR'] = str(int(year))
         rows.append(new_row)
 
-    with open(dest_songs_dlc, 'w', newline='') as f:
+    with _open_with_retry(dest_songs_dlc, 'w', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=columns, delimiter='\t',
                                 lineterminator='\n')
         writer.writeheader()
@@ -497,6 +520,7 @@ def add_data_to_name_txt(dlc_id, name_id, output_format, dlc_json_name, cfg):
     if not os.path.exists(dest_name_txt):
         if include_dlc and source_name_txt and os.path.exists(source_name_txt):
             shutil.copy2(source_name_txt, dest_name_txt)
+            _prepare_writable(dest_name_txt)
         else:
             if output_format == XML_FORMAT:
                 open(dest_name_txt, 'w').close()
@@ -505,7 +529,7 @@ def add_data_to_name_txt(dlc_id, name_id, output_format, dlc_json_name, cfg):
                     outfile.write(dlc_json_name + '\n')
     # Append song ID for XML format
     if output_format == XML_FORMAT:
-        with open(dest_name_txt, 'a') as outfile:
+        with _open_with_retry(dest_name_txt, 'a') as outfile:
             outfile.write(name_id + '\n')
 
 
