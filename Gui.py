@@ -37,6 +37,14 @@ BROWSE = "Browse"
 DEFAULT_INPUT_FOLDER_NAME = "My Songs"
 DEFAULT_OUTPUT_FOLDER_NAME = "_Patch"
 
+MODERN_EDITION_MIN = 2024
+
+
+def is_modern_edition(edition: str) -> bool:
+    """Let's Sing 2024+ uses songs_XX.json + bk2; earlier versions use name.txt + SongsDLC.tsv."""
+    return edition.isdigit() and int(edition) >= MODERN_EDITION_MIN
+
+
 logger = logging.getLogger(__name__)
 
 
@@ -237,7 +245,17 @@ class MainWindow(QMainWindow):
         mark_field_valid(self.dlc_id_input, valid)
         return valid
 
+    def json_name_allowed(self) -> bool:
+        """songs_XX.json metadata only exists from Let's Sing 2024 onward."""
+        edition = self.core_edition_combo.currentText()
+        return edition == 'other' or is_modern_edition(edition)
+
     def dlc_json_name_input_fv(self) -> bool:
+        json_name_allowed = self.json_name_allowed()
+        if not json_name_allowed and self.dlc_json_name_input.text() != '':
+            self.dlc_json_name_input.setText('')
+        self.dlc_json_name_label.setText('DLC JSON Name:' if json_name_allowed
+                                         else 'DLC JSON Name (not used before 2024):')
         mark_field_valid(self.dlc_json_name_input, True)
         self.game_format = JSON if self.dlc_json_name_input.text() != '' else XML
         self.include_dlc_checkbox_refresh()
@@ -262,20 +280,20 @@ class MainWindow(QMainWindow):
                 self.dlc_name_combo.addItem(dlc.dlc_name, userData = {"dlc_id": dlc.dlc_id, "dlc_json_name": dlc.dlc_json_name})
         self.dlc_name_combo.addItem("other", userData={"dlc_id": None, "dlc_json_name": None})
 
+    def refresh_dlc_field_enablement(self) -> None:
+        manual_ids = self.dlc_name_combo.currentText() == "other"
+        manual_json_name = manual_ids and self.json_name_allowed()
+        set_element_enabled(self.dlc_id_label, manual_ids)
+        set_element_enabled(self.dlc_id_input, manual_ids)
+        set_element_enabled(self.dlc_json_name_label, manual_json_name)
+        set_element_enabled(self.dlc_json_name_input, manual_json_name)
+
     def dlc_name_combo_fv(self, dlc_name: str) -> None:
-        if dlc_name == "other":
-            set_element_enabled(self.dlc_id_label, True)
-            set_element_enabled(self.dlc_id_input, True)
-            set_element_enabled(self.dlc_json_name_label, True)
-            set_element_enabled(self.dlc_json_name_input, True)
-        else:
-            set_element_enabled(self.dlc_id_label, False)
-            set_element_enabled(self.dlc_id_input, False)
-            set_element_enabled(self.dlc_json_name_label, False)
-            set_element_enabled(self.dlc_json_name_input, False)
+        self.refresh_dlc_field_enablement()
         dlc_data = self.dlc_name_combo.currentData()
         self.dlc_id_input.setText(dlc_data["dlc_id"] if dlc_data else "")
-        self.dlc_json_name_input.setText(dlc_data["dlc_json_name"] if dlc_data else "")
+        json_name = (dlc_data["dlc_json_name"] if dlc_data else "") or ""
+        self.dlc_json_name_input.setText(json_name if self.json_name_allowed() else "")
         self.dlc_json_name_input_fv()
 
     def create_left_panel(self) -> QWidget:
@@ -637,7 +655,7 @@ class MainWindow(QMainWindow):
             self.core_id_input.setText(dlc_entity.core_id)
             self.dlc_name_combo.setCurrentText(dlc_entity.dlc_name)
             self.dlc_id_input.setText(dlc_entity.dlc_id)
-            self.dlc_json_name_input.setText(dlc_entity.dlc_json_name)
+            self.dlc_json_name_input.setText(dlc_entity.dlc_json_name or "")
         else:
             edition_entity = repository.get_edition_by_core_id(str(self.cfg.core.id))
             self.core_edition_combo.setCurrentText(edition_entity)
@@ -1038,14 +1056,10 @@ class MainWindow(QMainWindow):
                 set_element_enabled(self.core_id_label, False)
                 set_element_enabled(self.core_id_input, False)
 
-            if self.dlc_name_combo.currentText() != "other":
-                set_element_enabled(self.dlc_id_label, False)
-                set_element_enabled(self.dlc_id_input, False)
-                set_element_enabled(self.dlc_json_name_label, False)
-                set_element_enabled(self.dlc_json_name_input, False)
+            self.refresh_dlc_field_enablement()
+            self.dlc_json_name_input_fv()
             self.still_video_checkbox_fv()
             self.include_dlc_checkbox_refresh()
-            self.dlc_json_name_input_fv()
         else:
             self.preview_table.setSelectionMode(QAbstractItemView.NoSelection)
             for row in range(self.preview_table.rowCount()):
@@ -1259,6 +1273,10 @@ class MainWindow(QMainWindow):
     def set_tooltips(self):
         self.core_id_input.setToolTip("The unique TitleID of the base game (e.g., 0100CC30149B8000 for Let's Sing 2022).")
         self.dlc_id_input.setToolTip("The unique TitleID of the dlc which will be patched (e.g., 0100CC30149B9011 for Let's Sing 2022).")
+        self.core_edition_combo.setToolTip(
+            "Game version to patch."
+            "\n\n2018-2023 use XML metadata (name.txt + SongsDLC.tsv) and .mp4 videos."
+            "\n2024 and newer use JSON metadata (songs_XX.json) and .bk2 videos.")
         self.dlc_json_name_input.setToolTip(
             "The name of the DLC metadata file in JSON format, used for Let's Sing 2024 and onward (e.g., songs_fr for the French Hits DLC for Let's Sign 2025)."
             "\n\nThis name can be found in the name.txt file located in [DLC TITLEID]/romfs/name.txt")
